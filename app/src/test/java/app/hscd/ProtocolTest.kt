@@ -1,5 +1,6 @@
 package app.hscd
 
+import app.hscd.utils.Brands
 import app.hscd.utils.LinkFile
 import app.hscd.utils.DeviceUtils
 import kotlinx.serialization.json.Json
@@ -95,7 +96,11 @@ class ProtocolTest {
     fun brandNumberIsAnnounced() {
         assertEquals("00000151-0000-1000-8000-00805f9b34fb", DeviceUtils.brandUuid(81).toString())
         assertEquals("000001ff-0000-1000-8000-00805f9b34fb", DeviceUtils.brandUuid(null).toString())
-        assertEquals("Honor", DeviceUtils.deviceNameById(81))
+        assertEquals("ZTE", DeviceUtils.deviceNameById(81))
+        assertEquals(115, DeviceUtils.honorBrandOf("HONOR X9d", 115))
+        assertEquals(null, DeviceUtils.honorBrandOf("Redmi 14C", 115))
+        assertEquals(null, DeviceUtils.honorBrandOf("Honor X9d", 31))
+        assertEquals(null, DeviceUtils.honorBrandOf("Honor X9d", 255))
     }
 
     @Test
@@ -107,5 +112,37 @@ class ProtocolTest {
         assertEquals("Link.html", LinkFile.from("https://youtu.be/abc", null, "Open")!!.name)
         assertEquals(null, LinkFile.from("just words", null, "Open"))
         assertEquals(null, LinkFile.from("javascript:alert(1)", null, "Open"))
+    }
+
+    @Test
+    fun brandCodesAreUniqueAndFitInAByte() {
+        val codes = Brands.all.map { it.code }
+        assertEquals(codes.size, codes.toSet().size)
+        assertEquals(true, codes.all { it in 1..255 && it != Brands.PLAIN_HSCD })
+    }
+
+    @Test
+    fun phonesAreRecognised() {
+        fun d(brand: String, maker: String, model: String) = Brands.detect(brand, maker, model)?.name
+        assertEquals("Redmi", d("Redmi", "Xiaomi", "2409BRN2CA"))
+        assertEquals("RedMagic", d("nubia", "nubia", "REDMAGIC 9 Pro"))
+        assertEquals("ROG", d("asus", "asus", "ASUS_AI2401_A"))
+        assertEquals("LG", d("lge", "LGE", "LM-G850"))
+        assertEquals("Nokia", d("Nokia", "HMD Global", "Nokia G21"))
+        assertEquals("Motorola", d("motorola", "motorola", "moto g84"))
+        assertEquals(null, d("google", "Google", "Pixel 8"))
+        assertEquals(true, Brands.detect("htc", "HTC", "U12+")!!.hidden)
+        assertEquals(false, Brands.detect("TCL", "TCL", "T671H")!!.hidden)
+    }
+
+    @Test
+    fun nearbyPhonesGetTheRightIcon() {
+        assertEquals("Redmi", Brands.ofNearby("Redmi 14C", "Xiaomi"))
+        assertEquals("ZTE", Brands.ofNearby("Redmi 14C", "ZTE"))
+        assertEquals("Doogee", Brands.ofNearby("DOOGEE V30", null))
+        assertEquals("Honor", Brands.ofNearby("Honor X9d", null))
+        // Discontinued brands and strangers stay a plug.
+        assertEquals(null, Brands.ofNearby("LG Velvet", null))
+        assertEquals(null, Brands.ofNearby("Prognosis", null))
     }
 }

@@ -157,9 +157,13 @@ fun DrawScope.drawClawdScene(loadT: Float, driveT: Float?, returnT: Float?, nigh
     }
 
     // ---- Clawd on foot: grab the file, run to the car, jump in ----
-    val lift = smooth(ramp(loadT, 0.35f, 0.7f))
-    val walk = ramp(loadT, 0.75f, 1.35f)
-    val hop = ramp(loadT, 1.35f, 1.75f)
+    // Bringing a file back is the same thing played backwards, once the car has stopped.
+    val homeT = returnT?.let { it - if (away) 1.8f else 0.5f }
+    val footT = if (homeT != null && homeT > 0f) max(0f, LOADED_AT - homeT * 0.8f) else loadT
+    val sad = returnT != null
+    val lift = smooth(ramp(footT, 0.35f, 0.7f))
+    val walk = ramp(footT, 0.75f, 1.35f)
+    val hop = ramp(footT, 1.35f, 1.75f)
     val seatX = CAR_X + 9f
     val seatY = ROAD_Y - 5f
     val inCar = hop >= 1f
@@ -171,20 +175,20 @@ fun DrawScope.drawClawdScene(loadT: Float, driveT: Float?, returnT: Float?, nigh
         val x = lerp(footX, seatX, smooth(hop))
         val y = lerp(ROAD_Y, seatY, hop) - 9f * sin(hop * PI.toFloat())
         if (hop < 0.6f) drawCar( carX, 0f, 0f)
-        val reach = if (loadT < 0.35f) smooth(ramp(loadT, 0.1f, 0.35f)) * -2.5f else -2.5f * (1 - lift)
-        val step = if (walk > 0f && walk < 1f) loadT * 26f else 0f
-        clawd(x + reach, y, step, lift, blink = false, sad = false)
+        val reach = if (footT < 0.35f) smooth(ramp(footT, 0.1f, 0.35f)) * -2.5f else -2.5f * (1 - lift)
+        val step = if (walk > 0f && walk < 1f) footT * 26f else 0f
+        clawd(x + reach, y, step, lift, blink = false, sad = sad)
         val fx = lerp(FILE_X, x + 3f, lift)
         val fy = lerp(ROAD_Y - 6.4f, y - 15f, lift)
         file(fx, fy)
         if (hop >= 0.6f) drawCar( carX, 0f, 0f)
     } else if (carX < SCENE_W + 2f) {
-        val settle = 1f - ramp(loadT, 1.75f, 2.0f)
+        val settle = 1f - ramp(footT, 1.75f, 2.0f)
         val dip = shake + settle * 0.9f
         file(carX + 2.6f, ROAD_Y - 11.4f + dip)
         clawd(
             carX + 9f, seatY + dip, 0f, armsUp = 0f,
-            blink = loadT % 2.6f > 2.45f, sad = returnT != null
+            blink = loadT % 2.6f > 2.45f, sad = sad
         )
         val spin = carX * 20f
         // Nose lifts as he floors it.

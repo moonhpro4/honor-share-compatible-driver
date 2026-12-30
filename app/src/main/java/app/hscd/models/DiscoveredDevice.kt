@@ -10,5 +10,7 @@ data class DiscoveredDevice(
     val id: String,
     val name: String,
     val brand: String?,
-    val supports5Ghz: Boolean
+    val supports5Ghz: Boolean,
+    /** The other phone runs HSCD too. */
+    val isHscd: Boolean = false,
 ) : Parcelable

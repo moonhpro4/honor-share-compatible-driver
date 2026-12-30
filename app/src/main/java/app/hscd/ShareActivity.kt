@@ -1,5 +1,12 @@
 package app.hscd
 
+import java.util.concurrent.ConcurrentHashMap
+import android.os.SystemClock
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.res.pluralStringResource
+import app.hscd.ui.DevicePicker
+import app.hscd.services.GattServerService
 import app.hscd.utils.LinkFile
 import app.hscd.utils.Diag
 import app.hscd.utils.SendTracker
@@ -15,14 +22,10 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
-import android.content.ServiceConnection
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Bundle
-import android.os.IBinder
 import android.os.ParcelUuid
 import android.provider.MediaStore
 import android.util.Log
@@ -30,20 +33,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -52,20 +45,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import app.hscd.models.DiscoveredDevice
 import app.hscd.models.FileInfo
 import app.hscd.models.TaskInfo
 import app.hscd.services.P2pSenderService
-import app.hscd.ui.DefaultCard
 import app.hscd.ui.theme.HscdTheme
 import app.hscd.utils.BleUtils
+import app.hscd.utils.Brands
 import app.hscd.utils.DeviceUtils
 import app.hscd.utils.NotificationUtils
 import app.hscd.utils.TAG
@@ -192,80 +183,54 @@ fun ShareActivityContent(files: List<FileInfo>) {
 
     val discoveredDevices = deviceScanner()
 
-    val listState = rememberLazyListState()
-    val iconMod = Modifier
-        .size(48.dp)
-        .padding(end = 16.dp)
-
     Scaffold(
         topBar = {
             TopAppBar(title = { Text(text = stringResource(R.string.choose_recipient)) })
         }
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier.padding(innerPadding),
-            state = listState,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-        ) {
-            if (discoveredDevices.isEmpty()) {
-                item {
-                    Text(stringResource(R.string.scanning_desc))
+        Column(Modifier.padding(innerPadding)) {
+            Text(
+                if (discoveredDevices.isEmpty()) {
+                    stringResource(R.string.scanning_desc)
+                } else {
+                    pluralStringResource(R.plurals.items_selected, files.size, files.size)
+                },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            DevicePicker(discoveredDevices, onPick = {
+                val task = TaskInfo(id = Random.nextInt(), device = it, files = files)
+                if (P2pSenderService.startTaskChecked(context, task)) {
+                    sendingTask = task.id
                 }
-            } else {
-                items(discoveredDevices, key = { it.id }) {
-                    DefaultCard(onClick = {
-                        val task = TaskInfo(
-                            id = Random.nextInt(),
-                            device = it,
-                            files = files
-                        )
-                        if (P2pSenderService.startTaskChecked(context, task)) {
-                            sendingTask = task.id
-                        }
-                    }) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AccountCircle,
-                                contentDescription = null,
-                                modifier = iconMod
-                            )
-                            Column {
-                                Text(
-                                    text = if (BuildConfig.DEBUG) {
-                                        "${it.name} (${it.id}, ${it.device.address})"
-                                    } else {
-                                        it.name
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    text = it.brand ?: stringResource(R.string.unknown)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            }, modifier = Modifier.weight(1f))
         }
     }
 }
+
+/** Phones announce themselves several times a second, so this long means gone. */
+private const val OUT_OF_REACH_MS = 8000L
 
 @SuppressLint("MissingPermission")
 @Composable
 fun deviceScanner(): List<DiscoveredDevice> {
     val context = LocalContext.current
     var discoveredDevices by remember { mutableStateOf(emptyList<DiscoveredDevice>()) }
+    val lastSeen = remember { ConcurrentHashMap<String, Long>() }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            val limit = SystemClock.elapsedRealtime() - OUT_OF_REACH_MS
+            discoveredDevices = discoveredDevices.filter { (lastSeen[it.id] ?: 0) > limit }
+        }
+    }
 
     LifecycleResumeEffect(context) {
         val manager = context.getSystemService(BluetoothManager::class.java)
         val adapter = manager.adapter
         val devicesLock = Object()
 
-        val seenBrands = mutableSetOf<Int>()
+        val seenBrands = mutableSetOf<Int?>()
         val callback = object : ScanCallback() {
             override fun onScanFailed(errorCode: Int) {
                 Diag.log("scan failed: $errorCode")
@@ -277,6 +242,7 @@ fun deviceScanner(): List<DiscoveredDevice> {
                 var deviceName: String? = null
                 var brandId: Byte? = null
                 var senderId: String? = null
+                var hscdCode: Int? = null
 
                 for ((uuid, data) in record.serviceData.entries) {
                     when (data.size) {
@@ -288,6 +254,7 @@ fun deviceScanner(): List<DiscoveredDevice> {
                             val arr = buf.array()
                             supports5Ghz = arr[2].toInt() == 1
                             brandId = arr[3]
+                            hscdCode = BleUtils.hscdBrandCode(data)
                         }
 
                         27 -> {
@@ -318,15 +285,31 @@ fun deviceScanner(): List<DiscoveredDevice> {
                     return
                 }
 
-                val brand = brandId?.let {
-                    val id = it.toInt() and 0xff
-                    if (seenBrands.add(id)) Diag.log("scan: found a phone with brand number $id")
-                    AppSettings(MyApplication.getInstance()).honorBrandId = id
-                    DeviceUtils.deviceNameById(it)
+                val settings = AppSettings(MyApplication.getInstance())
+                val id = brandId?.toInt()?.and(0xff)
+                if (seenBrands.add(id)) {
+                    val frames = record.serviceData.entries.joinToString { (uuid, data) ->
+                        "${uuid.toString().substring(4, 8)}:${data.size}"
+                    }
+                    Diag.log("scan: found a phone with brand number $id, frames $frames")
                 }
+                if (id != null && hscdCode == null && settings.honorBrand == null) {
+                    DeviceUtils.honorBrandOf(deviceName, id)?.let {
+                        Diag.log("scan: copied Honor brand number $it")
+                        settings.honorBrand = it
+                        if (settings.enabled) GattServerService.refresh(MyApplication.getInstance())
+                    }
+                }
+                val brand = when {
+                    hscdCode == Brands.PLAIN_HSCD -> "HSCD"
+                    hscdCode != null -> Brands.byCode(hscdCode)?.name
+                    id != null && id == settings.honorBrand -> "Honor"
+                    else -> Brands.ofNearby(deviceName, id?.let { DeviceUtils.deviceNameById(it.toByte()) })
+                }
+                lastSeen[senderId] = SystemClock.elapsedRealtime()
 
                 val newDevice = DiscoveredDevice(
-                    result.device, senderId, deviceName, brand, supports5Ghz
+                    result.device, senderId, deviceName, brand, supports5Ghz, hscdCode != null
                 )
                 var replaced = false
                 synchronized(devicesLock) {

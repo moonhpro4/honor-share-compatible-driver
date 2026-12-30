@@ -102,6 +102,7 @@ fun SendingScreen(state: SendState, onCancel: () -> Unit, onClose: () -> Unit) {
             Text(
                 text = when {
                     delivered -> stringResource(R.string.sending_done, state.target)
+                    state.declined -> stringResource(R.string.sending_declined, state.target)
                     failed -> stringResource(R.string.sending_failed)
                     state.phase == SendPhase.CONNECTING ->
                         stringResource(R.string.sending_connecting, state.target)
@@ -117,7 +118,11 @@ fun SendingScreen(state: SendState, onCancel: () -> Unit, onClose: () -> Unit) {
 
             Spacer(Modifier.height(16.dp))
             when {
-                failed -> Text(state.error.orEmpty(), textAlign = TextAlign.Center)
+                failed -> Text(
+                    if (state.declined) stringResource(R.string.sending_declined_desc)
+                    else state.error.orEmpty(),
+                    textAlign = TextAlign.Center
+                )
                 delivered -> {}
                 state.phase >= SendPhase.SENDING && state.total > 0 -> {
                     LinearProgressIndicator(
@@ -139,7 +144,7 @@ fun SendingScreen(state: SendState, onCancel: () -> Unit, onClose: () -> Unit) {
 
             Spacer(Modifier.height(32.dp))
             if (delivered || failed) {
-                if (failed) {
+                if (failed && !state.declined) {
                     OutlinedButton(onClick = { Diag.share(context) }) {
                         Text(stringResource(R.string.share_report))
                     }

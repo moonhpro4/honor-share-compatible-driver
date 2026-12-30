@@ -92,4 +92,24 @@
     <string name="shortcut_short">Honor phone</string>
     <string name="shortcut_long">Send to an Honor phone</string>
     <string name="link_open">Open link</string>
+    <string name="honor_number">Honor number</string>
+    <string name="honor_number_desc">Leave empty to copy it from an Honor phone nearby: open Send while Honor Share is on there.</string>
+    <string name="send_copied">Send copied link</string>
+    <string name="send_copied_desc">For apps like YouTube: tap Copy link there, then tap here</string>
+    <string name="nothing_copied">Nothing copied yet. Tap Copy link in the other app first.</string>
+    <string name="sending_declined">%1$s said no</string>
+    <string name="sending_declined_desc">They didn\'t accept it, so Clawd brought your file back.</string>
+    <plurals name="items_selected">
+        <item quantity="one">%1$d item selected. Tap a phone to send.</item>
+        <item quantity="other">%1$d items selected. Tap a phone to send.</item>
+    </plurals>
+    <string name="brand_title">Your icon on other HSCD phones</string>
+    <string name="brand_code">%1$s, code %2$d</string>
+    <string name="brand_plug">Shown as a plug with your device name</string>
+    <string name="brand_check">Check if your device supports it</string>
+    <string name="brand_unsupported">HSCD has no icon for this brand. You can choose one yourself below.</string>
+    <string name="brand_choose">Choose brand or code</string>
+    <string name="brand_search">Brand or code</string>
+    <string name="brand_auto">Automatic</string>
+    <string name="brand_save">Tap ✓ at the top to save changes</string>
 </resources>

@@ -1,5 +1,6 @@
 package app.hscd
 
+import android.content.ClipboardManager
 import app.hscd.utils.checkBluetoothPermissions
 import app.hscd.utils.NotificationUtils
 import app.hscd.ui.SetupScreen
@@ -250,6 +251,36 @@ fun MainActivityContent() {
                     }
                 }
 
+            }
+            item {
+                // For apps with their own share menu that leave HSCD out, such as YouTube.
+                DefaultCard(onClick = {
+                    val text = context.getSystemService(ClipboardManager::class.java)
+                        .primaryClip?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)?.coerceToText(context)?.toString()
+                    if (text.isNullOrBlank()) {
+                        Toast.makeText(context, R.string.nothing_copied, Toast.LENGTH_LONG).show()
+                    } else {
+                        context.startActivity(
+                            Intent(context, ShareActivity::class.java).setAction(Intent.ACTION_SEND)
+                                .setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                        )
+                    }
+                }) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MyIcon(ImageVector.vectorResource(R.drawable.ic_link))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.send_copied),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(text = stringResource(R.string.send_copied_desc))
+                        }
+                    }
+                }
             }
             item {
                 DefaultCard {

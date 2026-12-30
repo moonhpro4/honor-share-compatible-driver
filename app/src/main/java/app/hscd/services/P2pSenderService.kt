@@ -459,7 +459,11 @@ class P2pSenderService : BaseP2pService() {
                 Diag.log("send: final status $status")
 
                 if (status != null) {
-                    if (status.first == 3 && status.second == "user refuse") {
+                    if (status.first == 3 && status.second != "no response") {
+                        // Brands word this differently. Before the download it can only be a "no".
+                        if (status.second == "user refuse" || !transferStartFuture.isCompleted) {
+                            SendTracker.declined(task.id)
+                        }
                         throw CancelledByUserException(true)
                     }
                     if (status.first == 1) {

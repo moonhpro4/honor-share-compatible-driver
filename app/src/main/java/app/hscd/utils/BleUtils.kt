@@ -33,6 +33,17 @@ object BleUtils {
         SENDER_ID = byteArrayOf((id shr 8).toByte(), id.toByte())
     }
 
+    private val HSCD_MARK = "HSC".toByteArray()
+
+    /** Our id, then a mark and our brand code in bytes other brands leave unused. */
+    fun brandFrame(brandCode: Int): ByteArray = SENDER_ID + HSCD_MARK + brandCode.toByte()
+
+    /** The brand code of another HSCD phone, or null if it isn't one. */
+    fun hscdBrandCode(frame: ByteArray): Int? =
+        if (frame.size == 6 && frame.copyOfRange(2, 5).contentEquals(HSCD_MARK)) {
+            frame[5].toInt() and 0xff
+        } else null
+
     fun getSenderId(): String {
         val senderIdRaw = (SENDER_ID[0].toInt() and 0xff shl 8) or (SENDER_ID[1].toInt() and 0xff)
         return String.format("%04x", senderIdRaw)

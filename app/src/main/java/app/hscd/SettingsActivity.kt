@@ -1,5 +1,8 @@
 package app.hscd
 
+import app.hscd.ui.BrandCard
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import app.hscd.utils.Diag
 import app.hscd.utils.checkBluetoothPermissions
 import app.hscd.services.GattServerService
@@ -81,8 +84,14 @@ fun SettingsActivityContent() {
         mutableStateOf(settings.autoAccept)
     }
 
+    var brandCodeValue by remember { mutableStateOf(settings.brandCode) }
+
     var honorIconValue by remember {
         mutableStateOf(settings.honorIcon)
+    }
+
+    var honorBrandValue by remember {
+        mutableStateOf(settings.honorBrand?.toString().orEmpty())
     }
 
     Scaffold(topBar = {
@@ -100,6 +109,8 @@ fun SettingsActivityContent() {
                     settings.verbose = verboseValue
                     settings.autoAccept = autoAcceptValue
                     settings.honorIcon = honorIconValue
+                    settings.brandCode = brandCodeValue
+                    settings.honorBrand = honorBrandValue.toIntOrNull()
 
                     if (settings.enabled && context.checkBluetoothPermissions()) {
                         GattServerService.refresh(context)
@@ -164,13 +175,14 @@ fun SettingsActivityContent() {
                     }
                 }
             }
+            item { BrandCard(brandCodeValue) { brandCodeValue = it } }
             item {
                 DefaultCard {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1.0f)) {
+                        Column(modifier = Modifier.weight(1.0f).padding(end = 12.dp)) {
                             Text(
                                 text = stringResource(R.string.honor_icon),
                                 style = MaterialTheme.typography.titleMedium,
@@ -180,6 +192,19 @@ fun SettingsActivityContent() {
                         Switch(checked = honorIconValue, onCheckedChange = {
                             honorIconValue = it
                         })
+                    }
+                    if (honorIconValue) {
+                        OutlinedTextField(
+                            value = honorBrandValue,
+                            onValueChange = { v -> honorBrandValue = v.filter { it in '0'..'9' }.take(3) },
+                            label = { Text(stringResource(R.string.honor_number)) },
+                            supportingText = { Text(stringResource(R.string.honor_number_desc)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        )
                     }
                 }
             }

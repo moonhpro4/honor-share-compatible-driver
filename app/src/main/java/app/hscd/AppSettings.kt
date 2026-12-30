@@ -5,7 +5,6 @@ import android.os.Build
 import android.provider.Settings
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import app.hscd.utils.DeviceUtils
 
 class AppSettings(private val context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("app", Context.MODE_PRIVATE)
@@ -40,14 +39,15 @@ class AppSettings(private val context: Context) {
         get() = prefs.getBoolean("honorIcon", true)
         set(value) = prefs.edit { putBoolean("honorIcon", value) }
 
-    /** The number of the last Honor phone seen nearby, or a common one. */
-    var honorBrandId: Int
-        get() = prefs.getInt("honorBrandId", DeviceUtils.DEFAULT_HONOR_ID)
-        set(value) {
-            if (value in DeviceUtils.HONOR_IDS && value != honorBrandId) {
-                prefs.edit { putInt("honorBrandId", value) }
-            }
-        }
+    /** Brand number copied from a real Honor phone, or typed in. Null until we know it. */
+    var honorBrand: Int?
+        get() = prefs.getInt("honorBrand", 0).takeIf { it in 1..254 }
+        set(value) = prefs.edit { putInt("honorBrand", value ?: 0) }
+
+    /** Brand icon other HSCD phones show for this one. Null means work it out. */
+    var brandCode: Int?
+        get() = prefs.getInt("brandCode", -1).takeIf { it >= 0 }
+        set(value) = prefs.edit { putInt("brandCode", value ?: -1) }
 
     var autoAccept: Boolean
         get() = prefs.getBoolean("autoAccept", false)

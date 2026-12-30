@@ -43,6 +43,7 @@ import app.hscd.R
 import app.hscd.models.DeviceInfo
 import app.hscd.models.P2pInfo
 import app.hscd.utils.BleUtils
+import app.hscd.utils.Brands
 import app.hscd.utils.PendingWrite
 import app.hscd.utils.getReceiverFlags
 import app.hscd.utils.JsonWithUnknownKeys
@@ -51,7 +52,6 @@ import app.hscd.utils.ServiceState
 import app.hscd.utils.TAG
 import app.hscd.utils.checkBluetoothPermissions
 import app.hscd.utils.registerInternalBroadcastReceiver
-import java.util.Arrays
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
@@ -300,8 +300,8 @@ class GattServerService : Service() {
         val advData = AdvertiseData.Builder().apply {
             addServiceUuid(ParcelUuid(BleUtils.ADV_SERVICE_UUID))
             addServiceData(
-ParcelUuid(DeviceUtils.brandUuid(settings.honorBrandId.takeIf { settings.honorIcon })),
-                Arrays.copyOfRange(BleUtils.SENDER_ID, 0, 6)
+ParcelUuid(DeviceUtils.brandUuid(settings.honorBrand.takeIf { settings.honorIcon })),
+                BleUtils.brandFrame(Brands.ownCode(settings))
             )
         }.build()
         val scanRespData = AdvertiseData.Builder().apply {

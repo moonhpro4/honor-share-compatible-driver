@@ -14,6 +14,8 @@ data class SendState(
     val sent: Long = 0,
     val total: Long = 0,
     val error: String? = null,
+    /** The other person said no. */
+    val declined: Boolean = false,
 )
 
 /** Lets the sending screen (and Clawd) follow what the sender service is really doing. */
@@ -34,6 +36,9 @@ object SendTracker {
 
     fun failed(taskId: Int, error: String) =
         change(taskId) { it.copy(phase = SendPhase.FAILED, error = error) }
+
+    fun declined(taskId: Int) =
+        change(taskId) { it.copy(phase = SendPhase.FAILED, declined = true) }
 
     private fun change(taskId: Int, f: (SendState) -> SendState) = _state.update { s ->
         // Late updates must not overwrite another task or a finished one.

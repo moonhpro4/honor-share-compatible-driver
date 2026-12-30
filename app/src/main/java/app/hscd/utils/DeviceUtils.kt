@@ -4,9 +4,11 @@ import java.util.Random
 import java.util.UUID
 
 object DeviceUtils {
-    val HONOR_IDS = 80..89
-    const val DEFAULT_HONOR_ID = 81
     private const val NO_BRAND = 0xff
+
+    /** The number to copy if this looks like a real Honor phone, going by its name. */
+    fun honorBrandOf(name: String, id: Int): Int? =
+        id.takeIf { it in 1..254 && deviceNameById(it.toByte()) == null && name.contains("honor", true) }
 
     /** 16-bit id announced over Bluetooth: 5 GHz support, then the brand number. */
     fun brandUuid(honorId: Int?): UUID =
@@ -45,9 +47,8 @@ object DeviceUtils {
                 "Samsung"
             }
 
-            in 60..69 -> "ZTE"
-            in 80..89 -> "Honor"
-            in 90..99 -> "ASUS"
+            // Seen on an Honor X9d, which drew a ZTE icon for 81.
+            in 80..89 -> "ZTE"
 
             in 100..109 -> {
                 "Lenovo"
