@@ -5,6 +5,7 @@ import app.hscd.utils.Diag
 import android.app.Application
 import android.util.Log
 import app.hscd.utils.NotificationUtils
+import app.hscd.utils.ShareShortcut
 import app.hscd.utils.TAG
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -19,6 +20,7 @@ class MyApplication : Application() {
         Diag.init(this)
         BleUtils.init(this)
         NotificationUtils.createChannels(this)
+        ShareShortcut.publish(this)
     }
 
     fun setBusy() = if (isBusy.compareAndSet(false, true)) {

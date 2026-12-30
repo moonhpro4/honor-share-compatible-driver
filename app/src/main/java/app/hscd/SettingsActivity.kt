@@ -81,6 +81,10 @@ fun SettingsActivityContent() {
         mutableStateOf(settings.autoAccept)
     }
 
+    var honorIconValue by remember {
+        mutableStateOf(settings.honorIcon)
+    }
+
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(text = stringResource(R.string.title_activity_settings)) },
@@ -95,6 +99,7 @@ fun SettingsActivityContent() {
 
                     settings.verbose = verboseValue
                     settings.autoAccept = autoAcceptValue
+                    settings.honorIcon = honorIconValue
 
                     if (settings.enabled && context.checkBluetoothPermissions()) {
                         GattServerService.refresh(context)
@@ -155,6 +160,25 @@ fun SettingsActivityContent() {
                         Spacer(modifier = Modifier.weight(1.0f))
                         Switch(checked = autoAcceptValue, onCheckedChange = {
                             autoAcceptValue = it
+                        })
+                    }
+                }
+            }
+            item {
+                DefaultCard {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1.0f)) {
+                            Text(
+                                text = stringResource(R.string.honor_icon),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(text = stringResource(R.string.honor_icon_desc))
+                        }
+                        Switch(checked = honorIconValue, onCheckedChange = {
+                            honorIconValue = it
                         })
                     }
                 }

@@ -11,5 +11,7 @@ data class FileInfo(
     val mimeType: String,
     val size: Long,
     val textContent: String?,
+    /** What to put in the file for brands that receive text as a file. */
+    val fileContent: String? = null,
 ) : Parcelable
 

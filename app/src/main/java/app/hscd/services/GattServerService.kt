@@ -1,6 +1,7 @@
 package app.hscd.services
 
 
+import app.hscd.utils.DeviceUtils
 import app.hscd.utils.jsonPart
 import app.hscd.utils.WireJson
 import app.hscd.utils.Diag
@@ -295,16 +296,12 @@ class GattServerService : Service() {
         val advertiser = adapter.bluetoothLeAdvertiser ?: return
         btAdvertiser = advertiser
 
+        val settings = AppSettings(this)
         val advData = AdvertiseData.Builder().apply {
             addServiceUuid(ParcelUuid(BleUtils.ADV_SERVICE_UUID))
             addServiceData(
-                ParcelUuid.fromString(
-                    String.format(
-                        "000001ff-0000-1000-8000-00805f9b34fb",
-                        java.lang.Byte.valueOf(0),
-                        java.lang.Byte.valueOf(0),
-                    )
-                ), Arrays.copyOfRange(BleUtils.SENDER_ID, 0, 6)
+ParcelUuid(DeviceUtils.brandUuid(settings.honorBrandId.takeIf { settings.honorIcon })),
+                Arrays.copyOfRange(BleUtils.SENDER_ID, 0, 6)
             )
         }.build()
         val scanRespData = AdvertiseData.Builder().apply {
@@ -312,7 +309,7 @@ class GattServerService : Service() {
             System.arraycopy(ByteArray(8), 0, data, 0, 8)
             System.arraycopy(BleUtils.SENDER_ID, 0, data, 8, 2)
 
-            val name = AppSettings(this@GattServerService).deviceName
+            val name = settings.deviceName
             var nameBytes = name.toByteArray(Charsets.UTF_8)
             if (nameBytes.size > 15) {
                 var str = String(nameBytes.copyOf(15), Charsets.UTF_8)

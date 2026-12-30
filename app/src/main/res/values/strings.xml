@@ -87,4 +87,9 @@
     <string name="close">Done</string>
     <string name="share_report">Share problem report</string>
     <string name="share_report_desc">Shows which step failed. Contains no file names, passwords or addresses.</string>
+    <string name="honor_icon">Show as Honor phone</string>
+    <string name="honor_icon_desc">Honor phones show this phone with their blue phone icon. Turn off if files stop arriving.</string>
+    <string name="shortcut_short">Honor phone</string>
+    <string name="shortcut_long">Send to an Honor phone</string>
+    <string name="link_open">Open link</string>
 </resources>

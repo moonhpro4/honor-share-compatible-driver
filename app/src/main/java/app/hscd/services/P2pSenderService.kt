@@ -327,8 +327,9 @@ class P2pSenderService : BaseP2pService() {
                         val cr = contentResolver
                         ZipOutputStream(this).use { zo ->
                             if (sharedTextContent != null) {
-                                zo.putNextEntry(ZipEntry("0/sharedText.txt"))
-                                zo.write(sharedTextContent.toByteArray(Charsets.UTF_8))
+                                val file = task.files[0]
+                                zo.putNextEntry(ZipEntry("0/${file.name}"))
+                                zo.write((file.fileContent ?: sharedTextContent).toByteArray(Charsets.UTF_8))
                                 zo.closeEntry()
                                 return@use
                             }

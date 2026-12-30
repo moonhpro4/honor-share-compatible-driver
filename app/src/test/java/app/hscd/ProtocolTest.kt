@@ -1,5 +1,7 @@
 package app.hscd
 
+import app.hscd.utils.LinkFile
+import app.hscd.utils.DeviceUtils
 import kotlinx.serialization.json.Json
 import java.net.InetAddress
 import app.hscd.utils.jsonPart
@@ -87,5 +89,23 @@ class ProtocolTest {
             Json.encodeToString(info)
         )
         assertEquals(false, "freq" in Json.encodeToString(info.copy(freq = null)))
+    }
+
+    @Test
+    fun brandNumberIsAnnounced() {
+        assertEquals("00000151-0000-1000-8000-00805f9b34fb", DeviceUtils.brandUuid(81).toString())
+        assertEquals("000001ff-0000-1000-8000-00805f9b34fb", DeviceUtils.brandUuid(null).toString())
+        assertEquals("Honor", DeviceUtils.deviceNameById(81))
+    }
+
+    @Test
+    fun linksBecomeTappableFiles() {
+        val link = LinkFile.from("https://youtu.be/abc?a=1&b=2", "Cats: a <film>", "Open")!!
+        assertEquals("Cats  a  film.html", link.name)
+        assertEquals(true, "href=\"https://youtu.be/abc?a=1&amp;b=2\"" in link.content)
+        assertEquals(false, "<film>" in link.content)
+        assertEquals("Link.html", LinkFile.from("https://youtu.be/abc", null, "Open")!!.name)
+        assertEquals(null, LinkFile.from("just words", null, "Open"))
+        assertEquals(null, LinkFile.from("javascript:alert(1)", null, "Open"))
     }
 }

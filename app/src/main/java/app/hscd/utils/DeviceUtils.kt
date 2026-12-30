@@ -1,8 +1,17 @@
 package app.hscd.utils
 
 import java.util.Random
+import java.util.UUID
 
 object DeviceUtils {
+    val HONOR_IDS = 80..89
+    const val DEFAULT_HONOR_ID = 81
+    private const val NO_BRAND = 0xff
+
+    /** 16-bit id announced over Bluetooth: 5 GHz support, then the brand number. */
+    fun brandUuid(honorId: Int?): UUID =
+        UUID.fromString("000001%02x-0000-1000-8000-00805f9b34fb".format(honorId ?: NO_BRAND))
+
     private val alphabet =
         "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".toCharArray()
 

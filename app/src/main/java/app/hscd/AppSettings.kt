@@ -5,6 +5,7 @@ import android.os.Build
 import android.provider.Settings
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import app.hscd.utils.DeviceUtils
 
 class AppSettings(private val context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("app", Context.MODE_PRIVATE)
@@ -32,6 +33,20 @@ class AppSettings(private val context: Context) {
         get() = prefs.getBoolean("verbose", false)
         set(value) {
             prefs.edit { putBoolean("verbose", value) }
+        }
+
+    /** Honor phones draw their own blue icon for phones that announce an Honor brand number. */
+    var honorIcon: Boolean
+        get() = prefs.getBoolean("honorIcon", true)
+        set(value) = prefs.edit { putBoolean("honorIcon", value) }
+
+    /** The number of the last Honor phone seen nearby, or a common one. */
+    var honorBrandId: Int
+        get() = prefs.getInt("honorBrandId", DeviceUtils.DEFAULT_HONOR_ID)
+        set(value) {
+            if (value in DeviceUtils.HONOR_IDS && value != honorBrandId) {
+                prefs.edit { putInt("honorBrandId", value) }
+            }
         }
 
     var autoAccept: Boolean

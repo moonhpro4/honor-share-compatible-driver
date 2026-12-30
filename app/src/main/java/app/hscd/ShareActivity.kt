@@ -1,5 +1,6 @@
 package app.hscd
 
+import app.hscd.utils.LinkFile
 import app.hscd.utils.Diag
 import app.hscd.utils.SendTracker
 import app.hscd.utils.SendPhase
@@ -99,11 +100,16 @@ class ShareActivity : ComponentActivity() {
                     listOf(uri).mapNotNull { extractFileInfo(it) }
                 } else {
                     // Other brands receive this as a small text file, so describe it as one.
-                    val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+                    val title = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)
+                        ?: intent.getCharSequenceExtra(Intent.EXTRA_TITLE)
+                    val link = LinkFile.from(text, title?.toString(), getString(R.string.link_open))
+                    val content = link?.content ?: text
                     if (text.isEmpty()) emptyList() else listOf(
                         FileInfo(
-                            Uri.EMPTY, "sharedText.txt", "text/plain",
-                            text.toByteArray().size.toLong(), text
+                            Uri.EMPTY, link?.name ?: "sharedText.txt",
+                            if (link != null) "text/html" else "text/plain",
+                            content.toByteArray().size.toLong(), text, content
                         )
                     )
                 }
@@ -259,6 +265,7 @@ fun deviceScanner(): List<DiscoveredDevice> {
         val adapter = manager.adapter
         val devicesLock = Object()
 
+        val seenBrands = mutableSetOf<Int>()
         val callback = object : ScanCallback() {
             override fun onScanFailed(errorCode: Int) {
                 Diag.log("scan failed: $errorCode")
@@ -312,6 +319,9 @@ fun deviceScanner(): List<DiscoveredDevice> {
                 }
 
                 val brand = brandId?.let {
+                    val id = it.toInt() and 0xff
+                    if (seenBrands.add(id)) Diag.log("scan: found a phone with brand number $id")
+                    AppSettings(MyApplication.getInstance()).honorBrandId = id
                     DeviceUtils.deviceNameById(it)
                 }
 
