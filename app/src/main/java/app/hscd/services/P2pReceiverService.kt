@@ -52,6 +52,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.selects.select
@@ -493,8 +495,11 @@ class P2pReceiverService : BaseP2pService() {
                             )
                         )
 
-                        val userResponse = withTimeoutOrNull(25000L) {
-                            waitForAction(localTaskId)
+                        _asking.value = Asking(localTaskId, senderName, fileCount)
+                        val userResponse = try {
+                            withTimeoutOrNull(25000L) { waitForAction(localTaskId) }
+                        } finally {
+                            _asking.value = null
                         }
 
                         if (userResponse != true) {
@@ -817,7 +822,18 @@ class P2pReceiverService : BaseP2pService() {
         }
     }
 
+    /** A sender waiting for a yes or no, for screens such as TVs that don't pop up notifications. */
+    data class Asking(val taskId: Int, val senderName: String, val fileCount: Int)
+
     companion object {
+        private val _asking = MutableStateFlow<Asking?>(null)
+        val asking = _asking.asStateFlow()
+
+        fun answer(context: Context, taskId: Int, accept: Boolean) = context.sendBroadcast(
+            Intent(if (accept) ACTION_ACCEPTED else ACTION_DISMISSED)
+                .setPackage(context.packageName).putExtra("taskId", taskId)
+        )
+
         fun getIntent(context: Context, p2pInfo: P2pInfo): Intent {
             return Intent(context, P2pReceiverService::class.java).apply {
                 putExtra("p2p_info", p2pInfo)

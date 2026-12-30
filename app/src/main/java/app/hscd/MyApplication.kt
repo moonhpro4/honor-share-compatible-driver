@@ -20,7 +20,7 @@ class MyApplication : Application() {
         Diag.init(this)
         BleUtils.init(this)
         NotificationUtils.createChannels(this)
-        ShareShortcut.publish(this)
+        if (BuildConfig.FLAVOR != "tv") ShareShortcut.publish(this)
     }
 
     fun setBusy() = if (isBusy.compareAndSet(false, true)) {

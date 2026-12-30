@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">HSCD TV</string>
+    <string name="tv_title">Send files to this TV</string>
+    <string name="tv_same_wifi">Connect your phone to the same Wi-Fi or router as this TV.</string>
+    <string name="tv_scan">Scan this with your phone\'s camera, then choose files.</string>
+    <string name="tv_or_type">Or type this in the phone\'s browser:</string>
+    <string name="tv_no_network">This TV isn\'t on a network. Connect it in the TV\'s settings, or let HSCD make its own Wi-Fi.</string>
+    <string name="tv_no_wifi_hw">This TV isn\'t on a network and has no Wi-Fi. Plug in a network cable.</string>
+    <string name="tv_make_wifi">No router? Make Wi-Fi from this TV</string>
+    <string name="tv_stop_wifi">Stop this TV\'s own Wi-Fi</string>
+    <string name="tv_making_wifi">Making Wi-Fi…</string>
+    <string name="tv_wifi_failed">This TV couldn\'t make its own Wi-Fi. Use your router, or your phone\'s hotspot: connect the TV to it in the TV\'s settings.</string>
+    <string name="tv_wifi_off">Turn on Wi-Fi in the TV\'s settings first.</string>
+    <string name="tv_join">1. Scan to join the TV\'s Wi-Fi</string>
+    <string name="tv_join_detail">Name: %1$s\nPassword: %2$s\nIf the phone says there is no internet, stay connected.</string>
+    <string name="tv_open_page">2. Then scan to choose files</string>
+    <string name="tv_honor_none">Honor Share can\'t find this TV: it has no Bluetooth. Use the code instead.</string>
+    <string name="tv_honor_unsupported">Honor Share can\'t find this TV: its Bluetooth is off or can\'t announce the TV. Use the code instead.</string>
+    <string name="tv_honor_off">Turn on Honor Share</string>
+    <string name="tv_honor_on">Honor Share is on. Press to turn off.</string>
+    <string name="tv_files">Files on this TV</string>
+    <string name="tv_no_files">Files you send show up here. Press OK on one to open it.</string>
+    <string name="tv_receiving">Receiving %1$s · %2$d%%</string>
+    <string name="tv_receive_failed">%1$s didn\'t arrive completely. Send it again.</string>
+    <string name="tv_offering">%1$d file(s) from this TV are ready to download on the page.</string>
+    <string name="tv_delete">Delete</string>
+    <string name="tv_delete_ask">Delete %1$s?</string>
+    <string name="tv_no_app">No app on this TV can open this file.</string>
+    <string name="tv_cant_play">This TV can\'t play this file.</string>
+    <string name="tv_ask">%1$s wants to send %2$d file(s)</string>
+    <string name="tv_server_failed">HSCD couldn\'t start. Close it and open it again.</string>
+</resources>
