@@ -1,5 +1,6 @@
 package app.hscd
 
+import app.hscd.utils.Diag
 import app.hscd.utils.checkBluetoothPermissions
 import app.hscd.services.GattServerService
 import app.hscd.ui.NameField
@@ -72,12 +73,6 @@ fun SettingsActivityContent() {
         mutableStateOf(settings.deviceName)
     }
 
-    var manualMacValue by remember {
-        mutableStateOf(settings.manualMacAddress)
-    }
-
-    val manualMacError = manualMacValue.isNotBlank() && AppSettings.normalizeMacAddress(manualMacValue) == null
-
     var verboseValue by remember {
         mutableStateOf(settings.verbose)
     }
@@ -98,17 +93,6 @@ fun SettingsActivityContent() {
                         settings.deviceName = nameValue.trim()
                     }
 
-                    val normalizedManualMac = AppSettings.normalizeMacAddress(manualMacValue)
-                    if (manualMacValue.isNotBlank() && normalizedManualMac == null) {
-                        Toast.makeText(
-                            context,
-                            R.string.manual_mac_address_invalid,
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        return@IconButton
-                    }
-
-                    settings.manualMacAddress = normalizedManualMac ?: ""
                     settings.verbose = verboseValue
                     settings.autoAccept = autoAcceptValue
 
@@ -138,27 +122,6 @@ fun SettingsActivityContent() {
                         TextButton(onClick = {
                             deviceNameValue = AppSettings.defaultDeviceName(context)
                         }) { Text(stringResource(R.string.use_default_name)) }
-                    }
-                }
-            }
-            item {
-                DefaultCard {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        OutlinedTextField(
-                            value = manualMacValue,
-                            onValueChange = { manualMacValue = it },
-                            label = { Text(stringResource(R.string.manual_mac_address)) },
-                            singleLine = true,
-                            isError = manualMacError,
-                            supportingText = {
-                                if (manualMacError) {
-                                    Text(stringResource(R.string.manual_mac_address_invalid))
-                                } else {
-                                    Text(stringResource(R.string.manual_mac_address_desc))
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
             }
@@ -197,55 +160,18 @@ fun SettingsActivityContent() {
                 }
             }
             item {
-                DefaultCard(onClick = {
-                    Thread {
-                        try {
-                            val context = MyApplication.getInstance()
-                            val logDir = File(context.cacheDir, "logs")
-                            logDir.mkdirs()
-                            val logFile = File(logDir, "logcat.txt")
-
-                            logFile.outputStream().use {
-                                val proc = Runtime.getRuntime().exec("logcat -d")
-                                try {
-                                    proc.inputStream.copyTo(it)
-                                } finally {
-                                    proc.destroy()
-                                }
-                            }
-                            val uri = FileProvider.getUriForFile(
-                                context,
-                                "${BuildConfig.APPLICATION_ID}.fileProvider",
-                                logFile
-                            )
-                            val intent = Intent(Intent.ACTION_SEND)
-                                .putExtra(Intent.EXTRA_STREAM, uri)
-                                .setType("text/plain")
-                                .setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            Log.e("LogcatCapture", "Failed to save logs", e)
-                            Handler(Looper.getMainLooper()).post {
-                                Toast.makeText(
-                                    context,
-                                    R.string.log_capture_failed,
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        }
-                    }.start()
-                }) {
+                DefaultCard(onClick = { Diag.share(context) }) {
                     Row(
                         modifier = Modifier.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
                             Text(
-                                text = stringResource(R.string.capture_logs),
+                                text = stringResource(R.string.share_report),
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
-                                text = stringResource(R.string.capture_logs_desc),
+                                text = stringResource(R.string.share_report_desc),
                             )
                         }
                     }

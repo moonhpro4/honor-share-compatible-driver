@@ -36,6 +36,10 @@ object DeviceUtils {
                 "Samsung"
             }
 
+            in 60..69 -> "ZTE"
+            in 80..89 -> "Honor"
+            in 90..99 -> "ASUS"
+
             in 100..109 -> {
                 "Lenovo"
             }

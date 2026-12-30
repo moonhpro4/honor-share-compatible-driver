@@ -1,5 +1,6 @@
 package app.hscd
 
+import app.hscd.utils.Diag
 import app.hscd.utils.SendTracker
 import app.hscd.utils.SendPhase
 import app.hscd.ui.SendingScreen
@@ -66,7 +67,6 @@ import app.hscd.ui.theme.HscdTheme
 import app.hscd.utils.BleUtils
 import app.hscd.utils.DeviceUtils
 import app.hscd.utils.NotificationUtils
-import app.hscd.utils.ShizukuUtils
 import app.hscd.utils.TAG
 import java.nio.ByteBuffer
 import kotlin.random.Random
@@ -98,10 +98,12 @@ class ShareActivity : ComponentActivity() {
                 if (uri != null) {
                     listOf(uri).mapNotNull { extractFileInfo(it) }
                 } else {
-                    val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-                    listOf(
+                    // Other brands receive this as a small text file, so describe it as one.
+                    val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                    if (text.isEmpty()) emptyList() else listOf(
                         FileInfo(
-                            Uri.EMPTY, "", "", 0, text
+                            Uri.EMPTY, "sharedText.txt", "text/plain",
+                            text.toByteArray().size.toLong(), text
                         )
                     )
                 }
@@ -123,8 +125,6 @@ class ShareActivity : ComponentActivity() {
         }
 
         Log.i(TAG, "Shared ${fileInfos.size} files")
-
-        ShizukuUtils.bindService()
 
         enableEdgeToEdge()
         setContent {
@@ -261,7 +261,7 @@ fun deviceScanner(): List<DiscoveredDevice> {
 
         val callback = object : ScanCallback() {
             override fun onScanFailed(errorCode: Int) {
-                println()
+                Diag.log("scan failed: $errorCode")
             }
 
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -294,7 +294,7 @@ fun deviceScanner(): List<DiscoveredDevice> {
                                 }
                             }
 
-                            val senderIdRaw = data[8].toInt().shl(8).or(data[9].toInt())
+                            val senderIdRaw = (data[8].toInt() and 0xff shl 8) or (data[9].toInt() and 0xff)
                             senderId = String.format("%04x", senderIdRaw)
 
                             if (nameBuf.isEmpty()) return
@@ -341,7 +341,8 @@ fun deviceScanner(): List<DiscoveredDevice> {
         if (adapter != null) {
             val scanner = adapter.bluetoothLeScanner
             val filters = listOf(
-                ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUtils.ADV_SERVICE_UUID)).build()
+                ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUtils.ADV_SERVICE_UUID)).build(),
+                ScanFilter.Builder().setServiceUuid(ParcelUuid(BleUtils.ADV_SERVICE_UUID_ALT)).build()
             )
             val settings =
                 ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()

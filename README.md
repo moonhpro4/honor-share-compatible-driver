@@ -5,7 +5,8 @@ swap files with an Honor phone. The Honor phone installs nothing and just uses H
 
 Unofficial. Not made or endorsed by Honor.
 
-**Status:** early work. Not yet tested on real phones, including Honor ones.
+**Status:** early work. On an Honor X9d and a Redmi 14C, 1.0 found the other phone but could not transfer.
+1.1 reworks both directions and has not been confirmed on real phones yet.
 
 ## How it works
 Honor Share supports the Mutual Transfer Alliance protocol used by Xiaomi, OPPO and vivo phones.
@@ -16,9 +17,8 @@ details, and the file goes straight from phone to phone. No internet or account 
 1. Install, choose a name (or keep the phone's own) and tap **Turn on Honor Share**.
 2. Tap **Hide the "HSCD is on" notification** and switch it off. File notifications still arrive.
 3. Tap **Keep HSCD running** if the phone tends to close background apps.
-4. For sending only: many receivers check the sender's Wi-Fi Direct address, which Android hides from
-   apps. Install and start [Shizuku](https://shizuku.rikka.app/) and allow HSCD, or enter the address
-   by hand in Settings (`adb shell ip addr show p2p0`).
+
+If a transfer fails, tap **Share problem report** (also in Settings). It shows which step failed.
 
 Received files are saved in `Download/HSCD`.
 

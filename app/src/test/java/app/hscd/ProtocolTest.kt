@@ -1,5 +1,12 @@
 package app.hscd
 
+import java.net.InetAddress
+import app.hscd.utils.jsonPart
+import app.hscd.utils.WireJson
+import app.hscd.utils.JsonWithUnknownKeys
+import app.hscd.utils.GroupAddress
+import app.hscd.models.P2pInfo
+import app.hscd.models.DeviceInfo
 import app.hscd.utils.PendingWrite
 import app.hscd.utils.SendPhase
 import app.hscd.utils.SendTracker
@@ -44,5 +51,30 @@ class ProtocolTest {
         SendTracker.failed(1, "late")
         assertEquals(SendPhase.DONE, SendTracker.state.value!!.phase)
         assertEquals(10L, SendTracker.state.value!!.sent)
+    }
+
+    @Test
+    fun requestsWithMissingFieldsAreAccepted() {
+        val raw = "\u0000\u0001{\"ssid\":\"DIRECT-ab\",\"psk\":\"12345678\",\"port\":\"8443\",\"new\":1}"
+        val info: P2pInfo = JsonWithUnknownKeys.decodeFromString(jsonPart(raw.toByteArray()))
+        assertEquals(8443, info.port)
+        val status: DeviceInfo = JsonWithUnknownKeys.decodeFromString("{\"state\":0}")
+        assertEquals(null, status.key)
+    }
+
+    @Test
+    fun ourStatusAlwaysCarriesEveryField() {
+        assertEquals(
+            "{\"state\":0,\"key\":\"k\",\"mac\":\"\",\"catShare\":7}",
+            WireJson.encodeToString(DeviceInfo(key = "k", catShare = 7))
+        )
+    }
+
+    @Test
+    fun groupAddressComesFromLinkLocal() {
+        fun mac(ip: String) = GroupAddress.fromLinkLocal(InetAddress.getByName(ip))
+        assertEquals("36:03:c8:3e:4d:2f", mac("fe80::3403:c8ff:fe3e:4d2f"))
+        assertEquals(null, mac("fe80::1234:5678:9abc:def0"))
+        assertEquals(null, mac("192.168.49.1"))
     }
 }

@@ -32,10 +32,6 @@
     <string name="recv_fail">Receiving interrupted</string>
     <string name="receiver_started">Receiver started</string>
     <string name="receiver_stopped">Receiver stopped</string>
-    <string name="shizuku_available">Shizuku is available</string>
-    <string name="shizuku_unavailable">Shizuku unavailable</string>
-    <string name="shizuku_desc">Only needed for sending. Receiving works without it. Shizuku reads the Wi-Fi address that the other phone expects.</string>
-    <string name="shizuku_not_granted">Shizuku permission not granted</string>
     <string name="title_activity_share">Send Files</string>
     <string name="sending">Sending</string>
     <string name="send_fail">Sending interrupted</string>
@@ -50,12 +46,6 @@
     <string name="title_activity_settings">Settings</string>
     <string name="device_name">Device Name</string>
     <string name="device_name_default_value">My Phone</string>
-    <string name="manual_mac_address">Manual MAC Address</string>
-    <string name="manual_mac_address_desc">Optional. Supported formats: 00:11:22:33:44:55, 001122334455, 00-11-22-33-44-55. Case-insensitive.</string>
-    <string name="manual_mac_address_invalid">Invalid MAC address, please enter 6 bytes in hexadecimal form.</string>
-    <string name="log_capture_failed">Failed to capture logs</string>
-    <string name="capture_logs">Capture Logs</string>
-    <string name="capture_logs_desc">Capture debug logs for troubleshooting</string>
     <string name="expand_for_details">Expand this notification for details</string>
     <string name="verbose_name">Show detailed errors</string>
     <string name="verbose_desc">Show detailed error messages when sending or receiving fails, for troubleshooting</string>
@@ -95,4 +85,6 @@
     <string name="sending_failed">Couldn\'t deliver it</string>
     <string name="sending_progress">%1$s of %2$s</string>
     <string name="close">Done</string>
+    <string name="share_report">Share problem report</string>
+    <string name="share_report_desc">Shows which step failed. Contains no file names, passwords or addresses.</string>
 </resources>

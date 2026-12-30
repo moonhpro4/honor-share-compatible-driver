@@ -1,5 +1,6 @@
 package app.hscd
 
+import app.hscd.utils.Diag
 import android.app.Application
 import android.util.Log
 import app.hscd.utils.NotificationUtils
@@ -14,6 +15,7 @@ class MyApplication : Application() {
 
         instance = this
 
+        Diag.init(this)
         NotificationUtils.createChannels(this)
     }
 

@@ -1,5 +1,6 @@
 package app.hscd.ui
 
+import app.hscd.utils.Diag
 import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -138,6 +139,12 @@ fun SendingScreen(state: SendState, onCancel: () -> Unit, onClose: () -> Unit) {
 
             Spacer(Modifier.height(32.dp))
             if (delivered || failed) {
+                if (failed) {
+                    OutlinedButton(onClick = { Diag.share(context) }) {
+                        Text(stringResource(R.string.share_report))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 Button(onClick = onClose) { Text(stringResource(R.string.close)) }
             } else if (state.phase != SendPhase.DONE) {
                 OutlinedButton(onClick = onCancel) { Text(stringResource(android.R.string.cancel)) }

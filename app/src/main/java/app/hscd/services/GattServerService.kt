@@ -1,6 +1,9 @@
 package app.hscd.services
 
 
+import app.hscd.utils.jsonPart
+import app.hscd.utils.WireJson
+import app.hscd.utils.Diag
 import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
@@ -44,7 +47,6 @@ import app.hscd.utils.getReceiverFlags
 import app.hscd.utils.JsonWithUnknownKeys
 import app.hscd.utils.NotificationUtils
 import app.hscd.utils.ServiceState
-import app.hscd.utils.ShizukuUtils
 import app.hscd.utils.TAG
 import app.hscd.utils.checkBluetoothPermissions
 import app.hscd.utils.registerInternalBroadcastReceiver
@@ -60,10 +62,10 @@ class GattServerService : Service() {
     private var advertisingSet: AdvertisingSet? = null
 
     private val localDeviceInfoLock = Object()
-    private var localDeviceInfo = DeviceInfo(
+    private val localDeviceInfo = DeviceInfo(
         0, BleSecurity.getEncodedPublicKey(), "02:00:00:00:00:00", BleUtils.CATSHARE_COMPAT_VERSION
     )
-    private var localDeviceStatusBytes = Json.encodeToString(localDeviceInfo).toByteArray()
+    private val localDeviceStatusBytes = WireJson.encodeToString(localDeviceInfo).toByteArray()
 
     private val internalReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -98,9 +100,10 @@ class GattServerService : Service() {
             advertisingSet: AdvertisingSet?, txPower: Int, status: Int
         ) {
             if (status == ADVERTISE_SUCCESS) {
+                Diag.log("visible to other phones")
                 this@GattServerService.advertisingSet = advertisingSet
             } else {
-                Log.e(TAG, "Advertising failed: $status")
+                Diag.log("advertising failed: $status")
             }
         }
     }
@@ -128,6 +131,7 @@ class GattServerService : Service() {
                 return
             }
 
+            if (offset == 0) Diag.log("receive: a phone is asking about us")
             val data = synchronized(localDeviceInfoLock) {
                 if (offset < localDeviceStatusBytes.size) {
                     localDeviceStatusBytes.copyOfRange(offset, localDeviceStatusBytes.size)
@@ -187,23 +191,24 @@ class GattServerService : Service() {
 
     private fun handleP2pInfo(data: ByteArray) {
         try {
-            var p2pInfo: P2pInfo = JsonWithUnknownKeys.decodeFromString(data.decodeToString())
+            var p2pInfo: P2pInfo = JsonWithUnknownKeys.decodeFromString(jsonPart(data))
             val ecKey = p2pInfo.key
-            if (ecKey != null) {
+            if (!ecKey.isNullOrBlank()) {
                 val cipher = BleSecurity.deriveSessionKey(ecKey)
                 p2pInfo = P2pInfo(
                     id = BleUtils.getSenderId(),
                     ssid = cipher.decrypt(p2pInfo.ssid),
                     psk = cipher.decrypt(p2pInfo.psk),
-                    mac = cipher.decrypt(p2pInfo.mac),
+                    mac = if (p2pInfo.mac.isBlank()) "" else cipher.decrypt(p2pInfo.mac),
                     port = p2pInfo.port,
                     key = null,
                     catShare = BleUtils.CATSHARE_COMPAT_VERSION,
                 )
             }
+            Diag.log("receive: got Wi-Fi details, encrypted=${!ecKey.isNullOrBlank()}")
             startService(P2pReceiverService.getIntent(this, p2pInfo))
         } catch (e: Exception) {
-            Log.e(TAG, "Ignoring malformed share request", e)
+            Diag.log("receive: unreadable request, ${data.size} bytes", e)
         }
     }
 
@@ -231,12 +236,6 @@ class GattServerService : Service() {
             }
             stopSelf()
             return
-        }
-
-        ShizukuUtils.getMacAddress(this, "p2p0") {
-            if (it != null) {
-                updateMacAddress(it)
-            }
         }
 
         registerReceiver(
@@ -398,19 +397,6 @@ class GattServerService : Service() {
             Log.e(TAG, "Failed to stop GATT server", e)
         }
         gattServer = null
-    }
-
-    private fun updateMacAddress(mac: String) {
-        Log.i(TAG, "Updating local MAC address to $mac")
-        synchronized(localDeviceInfoLock) {
-            localDeviceInfo = DeviceInfo(
-                state = localDeviceInfo.state,
-                mac = mac,
-                key = localDeviceInfo.key,
-                catShare = BleUtils.CATSHARE_COMPAT_VERSION,
-            )
-            localDeviceStatusBytes = Json.encodeToString(localDeviceInfo).toByteArray()
-        }
     }
 
     companion object {

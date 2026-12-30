@@ -1,5 +1,10 @@
 package app.hscd.services
 
+import org.json.JSONArray
+import kotlinx.coroutines.CancellationException
+import app.hscd.utils.jsonPart
+import app.hscd.utils.GroupAddress
+import app.hscd.utils.Diag
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
@@ -64,7 +69,6 @@ import app.hscd.utils.SendTracker
 import app.hscd.utils.DeviceUtils
 import app.hscd.utils.JsonWithUnknownKeys
 import app.hscd.utils.NotificationUtils
-import app.hscd.utils.ShizukuUtils
 import app.hscd.utils.TAG
 import app.hscd.utils.awaitWithTimeout
 import app.hscd.utils.createGroupSuspend
@@ -221,21 +225,25 @@ class P2pSenderService : BaseP2pService() {
                 webSocket("/websocket") {
                     Log.i(TAG, "Got WS request from ${call.request.local.remoteAddress}")
                     websocketConnectFuture.complete(Unit)
+                    Diag.log("send: other phone connected")
 
                     val versionNegotiationFuture = CompletableDeferred<Unit>()
 
                     launch {
                         try {
                             while (true) {
-                                val rawMessage = incoming.receive() as? Frame.Text
-                                    ?: throw IllegalArgumentException("Invalid frame type")
-                                val message = WebSocketMessage.fromText(rawMessage.readText())
-                                    ?: throw IllegalArgumentException("Failed to parse message")
-                                Log.d(P2pSenderService.TAG, "Incoming message: $message")
+                                val frame = incoming.receive()
+                                val message = (frame as? Frame.Text)
+                                    ?.let { WebSocketMessage.fromText(it.readText()) }
+                                if (message == null) {
+                                    Diag.log("send: skipped a message we don't understand")
+                                    continue
+                                }
+                                Diag.log("send: message ${message.type}:${message.name}")
 
                                 when (message.type) {
                                     "action" -> {
-                                        if (message.name.contentEquals("status")) {
+                                        if (message.name.equals("status", ignoreCase = true)) {
                                             val payload = message.payload ?: continue
                                             statusFuture.complete(
                                                 Pair(
@@ -277,7 +285,7 @@ class P2pSenderService : BaseP2pService() {
                                 "versionNegotiation",
                                 JSONObject()
                                     .put("version", 1)
-                                    .put("versions", listOf(1))
+                                    .put("versions", JSONArray().put(1))
                             ).toText()
                         )
                     )
@@ -378,86 +386,34 @@ class P2pSenderService : BaseP2pService() {
             val ssid = "DIRECT-${DeviceUtils.getRandomChars(8)}"
             val psk = DeviceUtils.getRandomChars(8)
 
-            val p2pConfig = WifiP2pConfig.Builder().setGroupOperatingBand(
-                if (task.device.supports5Ghz) {
-                    WifiP2pConfig.GROUP_OWNER_BAND_AUTO
-                } else {
-                    WifiP2pConfig.GROUP_OWNER_BAND_2GHZ
-                }
-            ).setNetworkName(ssid).setPassphrase(psk).enablePersistentMode(false).build()
-
             try {
-                groupInfoFuture = CompletableDeferred()
-                p2pManager.createGroupSuspend(p2pChannel, p2pConfig)
-                groupInfoFuture.awaitWithTimeout(
-                    Duration.ofSeconds(5),
-                    "Waiting for P2P group info",
-                    R.string.error_p2p_failed
+                val group = createGroup(ssid, psk, task.device.supports5Ghz)
+                // We can't be sure which address a given brand checks, so each repeat of the offer
+                // tries the next one.
+                delay(300)
+                val addresses = listOfNotNull(
+                    GroupAddress.of(group.`interface`), GroupAddress.ANY
                 )
+                Diag.log("send: group ready, own address found=${addresses.size > 1}")
 
-                val p2pMac = ShizukuUtils.getP2pDeviceAddress(
-                    this@P2pSenderService, p2pManager, p2pChannel
-                ) ?: "02:00:00:00:00:00"
-                Log.d(TAG, "Advertised local MAC address: $p2pMac")
-
-                withTimeoutReason(
-                    Duration.ofSeconds(10),
-                    "BLE operations",
-                    R.string.error_bt_failed
-                ) {
-                    var gBleClient: ClientBleGatt? = null
-                    try {
-                        val bleClient = ClientBleGatt.connect(
-                            this@P2pSenderService,
-                            RealServerDevice(task.device.device),
-                            this@withTimeoutReason,
-                        )
-                        gBleClient = bleClient
-
-                        bleClient.requestMtu(512)
-                        val services = bleClient.discoverServices()
-                        val p2pService = services.findService(BleUtils.SERVICE_UUID)
-                            ?: throw IllegalStateException("BLE service not found")
-                        val deviceInfoChar =
-                            p2pService.findCharacteristic(BleUtils.CHAR_STATUS_UUID)
-                                ?: throw IllegalStateException("BLE device info char not found")
-                        val p2pInfoChar = p2pService.findCharacteristic(BleUtils.CHAR_P2P_UUID)
-                            ?: throw IllegalStateException("BLE P2P info char not found")
-                        val rdInfo: DeviceInfo =
-                            JsonWithUnknownKeys.decodeFromString(deviceInfoChar.read().value.decodeToString())
-                        Log.i(TAG, "Remote device: $rdInfo")
-
-                        val cipher = rdInfo.key?.let {
-                            BleSecurity.deriveSessionKey(it)
+                offerWithRetry(task, ssid, psk, addresses[0], serverPort)
+                val repeatOffers = launch {
+                    for (i in 1..4) {
+                        if (withTimeoutOrNull(8000L) { websocketConnectFuture.await() } != null) break
+                        Diag.log("send: not joined yet, offering again ($i)")
+                        try {
+                            offer(task, ssid, psk, addresses[i % addresses.size], serverPort)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Diag.log("send: repeat offer failed", e)
                         }
-
-                        val newP2pInfo = P2pInfo(
-                            id = BleUtils.getSenderId(),
-                            ssid = cipher?.encrypt(ssid) ?: ssid,
-                            psk = cipher?.encrypt(psk) ?: psk,
-                            mac = cipher?.encrypt(p2pMac) ?: p2pMac,
-                            key = if (cipher != null) {
-                                BleSecurity.getEncodedPublicKey()
-                            } else {
-                                null
-                            },
-                            port = serverPort,
-                            catShare = BleUtils.CATSHARE_COMPAT_VERSION,
-                        )
-
-                        p2pInfoChar.write(
-                            DataByteArray(
-                                Json.encodeToString(newP2pInfo).toByteArray()
-                            )
-                        )
-                    } finally {
-                        gBleClient?.close()
                     }
                 }
 
                 val transferJob = async {
                     websocketConnectFuture.awaitWithTimeout(
-                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(45),
                         "Waiting for WS connect",
                         R.string.error_send_timeout_ws
                     )
@@ -467,7 +423,7 @@ class P2pSenderService : BaseP2pService() {
                         R.string.error_send_timeout_handshake
                     )
                     transferStartFuture.awaitWithTimeout(
-                        Duration.ofSeconds(30),
+                        Duration.ofSeconds(60),
                         "Waiting for start transfer",
                         R.string.error_send_timeout_handshake
                     )
@@ -476,10 +432,15 @@ class P2pSenderService : BaseP2pService() {
                         statusFuture.await()
                     }
                 }
-                val status = select {
-                    statusFuture.onAwait { it }
-                    transferJob.onAwait { it }
+                val status = try {
+                    select {
+                        statusFuture.onAwait { it }
+                        transferJob.onAwait { it }
+                    }
+                } finally {
+                    repeatOffers.cancel()
                 }
+                Diag.log("send: final status $status")
 
                 if (status != null) {
                     if (status.first == 3 && status.second == "user refuse") {
@@ -509,6 +470,101 @@ class P2pSenderService : BaseP2pService() {
     }
 
     @SuppressLint("MissingPermission")
+    private suspend fun createGroup(ssid: String, psk: String, fiveGhz: Boolean): WifiP2pGroup {
+        val bands = if (fiveGhz) {
+            listOf(WifiP2pConfig.GROUP_OWNER_BAND_AUTO, WifiP2pConfig.GROUP_OWNER_BAND_2GHZ)
+        } else {
+            listOf(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ, WifiP2pConfig.GROUP_OWNER_BAND_AUTO)
+        }
+        var last: Throwable? = null
+        for (band in bands) {
+            try {
+                groupInfoFuture = CompletableDeferred()
+                p2pManager.createGroupSuspend(
+                    p2pChannel,
+                    WifiP2pConfig.Builder().setGroupOperatingBand(band).setNetworkName(ssid)
+                        .setPassphrase(psk).enablePersistentMode(false).build()
+                )
+                return groupInfoFuture.awaitWithTimeout(
+                    Duration.ofSeconds(6), "Waiting for P2P group info", R.string.error_p2p_failed
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diag.log("send: could not create group on band $band", e)
+                last = e
+                p2pManager.removeGroup(p2pChannel, null)
+                delay(1000)
+            }
+        }
+        throw last!!
+    }
+
+    private suspend fun offerWithRetry(
+        task: TaskInfo, ssid: String, psk: String, address: String, port: Int
+    ) {
+        for (attempt in 1..3) {
+            try {
+                offer(task, ssid, psk, address, port)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diag.log("send: Bluetooth try $attempt failed", e)
+                if (attempt == 3) throw e
+                delay(1500)
+            }
+        }
+    }
+
+    /** Tell the other phone over Bluetooth how to reach us over Wi-Fi Direct. */
+    @SuppressLint("MissingPermission")
+    private suspend fun offer(
+        task: TaskInfo, ssid: String, psk: String, address: String, port: Int
+    ) = withTimeoutReason(Duration.ofSeconds(12), "BLE operations", R.string.error_bt_failed) {
+        var client: ClientBleGatt? = null
+        try {
+            val ble = ClientBleGatt.connect(
+                this@P2pSenderService, RealServerDevice(task.device.device), this
+            )
+            client = ble
+            try {
+                withTimeoutOrNull(3000L) { ble.requestMtu(512) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diag.log("send: kept the default Bluetooth packet size", e)
+            }
+            val service = ble.discoverServices().findService(BleUtils.SERVICE_UUID)
+                ?: throw IllegalStateException("BLE service not found")
+            val status = service.findCharacteristic(BleUtils.CHAR_STATUS_UUID)
+                ?: throw IllegalStateException("BLE status characteristic not found")
+            val target = service.findCharacteristic(BleUtils.CHAR_P2P_UUID)
+                ?: throw IllegalStateException("BLE P2P characteristic not found")
+
+            val peer: DeviceInfo =
+                JsonWithUnknownKeys.decodeFromString(jsonPart(status.read().value))
+            Diag.log("send: receiver state=${peer.state}, key=${!peer.key.isNullOrBlank()}")
+            val cipher = peer.key?.takeIf { it.isNotBlank() }?.let { BleSecurity.deriveSessionKey(it) }
+            fun seal(s: String) = cipher?.encrypt(s) ?: s
+
+            val info = P2pInfo(
+                id = BleUtils.getSenderId(),
+                ssid = seal(ssid),
+                psk = seal(psk),
+                mac = seal(address),
+                port = port,
+                key = if (cipher != null) BleSecurity.getEncodedPublicKey() else null,
+                catShare = peer.catShare?.let { BleUtils.CATSHARE_COMPAT_VERSION },
+            )
+            target.write(DataByteArray(Json.encodeToString(info).toByteArray()))
+            Diag.log("send: Wi-Fi details delivered")
+        } finally {
+            client?.close()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
 
@@ -530,6 +586,7 @@ class P2pSenderService : BaseP2pService() {
                     createPendingNotification(task.id, task.device.name),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 )
+                Diag.log("send: start, brand=${task.device.brand}, files=${task.files.size}")
                 runTask(task)
                 SendTracker.done(task.id)
                 notificationManager.notify(
@@ -537,14 +594,14 @@ class P2pSenderService : BaseP2pService() {
                     createCompletedNotification(task.device.name)
                 )
             } catch (e: CancelledByUserException) {
-                Log.i(TAG, "Cancelled by user")
+                Diag.log("send: cancelled, by other phone=${e.isRemote}")
                 SendTracker.failed(task.id, failureText(e))
                 notificationManager.notify(
                     Random.nextInt(),
                     createFailedNotification(task.device.name, e)
                 )
             } catch (e: Throwable) {
-                Log.e(TAG, "Failed to process task", e)
+                Diag.log("send: FAILED", e)
                 SendTracker.failed(task.id, failureText(e))
                 notificationManager.notify(
                     Random.nextInt(),
@@ -615,7 +672,9 @@ class P2pSenderService : BaseP2pService() {
             .setOnlyAlertOnce(true)
             .setOngoing(true)
 
-        val progress = 100.0 * (processedSize.toDouble() / totalSize.toDouble())
+        val progress = if (totalSize > 0) {
+            100.0 * (processedSize.toDouble() / totalSize.toDouble())
+        } else 0.0
         n.setProgress(100, progress.toInt(), false)
 
         val f1 = Formatter.formatShortFileSize(this, processedSize)

@@ -1,5 +1,8 @@
 package app.hscd.services
 
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
+import kotlinx.coroutines.CancellationException
+import app.hscd.utils.Diag
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
@@ -161,7 +164,7 @@ class P2pReceiverService : BaseP2pService() {
 
         if (!MyApplication.getInstance().setBusy()) {
             Log.i(TAG, "Application is busy, skipping")
-            NotificationUtils.showBusyToast(this)
+            // The sender repeats its request until we join, so this is normal.
             return START_NOT_STICKY
         }
 
@@ -169,26 +172,24 @@ class P2pReceiverService : BaseP2pService() {
         val localTaskId = Random.nextInt()
         val job = CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             try {
-                startForeground(
-                    NotificationUtils.RECEIVER_FG_ID,
-                    createPrepareNotification(getString(R.string.noti_connecting)),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                )
+                enterForeground(createPrepareNotification(getString(R.string.noti_connecting)))
                 runReceive(info, localTaskId)
+                Diag.log("receive: finished")
             } catch (e: CancelledByUserException) {
-                Log.i(TAG, "Cancelled by user")
+                Diag.log("receive: cancelled, by other phone=${e.isRemote}")
                 notificationManager.notify(
                     Random.nextInt(),
                     createFailedNotification(e)
                 )
             } catch (e: Throwable) {
-                Log.e(TAG, "Failed to process task", e)
+                Diag.log("receive: FAILED", e)
                 notificationManager.notify(
                     Random.nextInt(),
                     createFailedNotification(e)
                 )
             } finally {
                 stopForeground(STOP_FOREGROUND_REMOVE)
+                notificationManager.cancel(NotificationUtils.RECEIVER_FG_ID)
                 MyApplication.getInstance().clearBusy()
             }
         }
@@ -200,6 +201,22 @@ class P2pReceiverService : BaseP2pService() {
 
 
         return START_NOT_STICKY
+    }
+
+    /**
+     * Android 12+ refuses a second foreground service while HSCD is in the background, which is
+     * exactly when files arrive. The listening service already keeps us alive, so a plain
+     * notification will do.
+     */
+    private fun enterForeground(n: Notification) {
+        try {
+            startForeground(
+                NotificationUtils.RECEIVER_FG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } catch (e: RuntimeException) {
+            Diag.log("receive: continuing under the listening service (${e.javaClass.simpleName})")
+            updateNotification(n)
+        }
     }
 
     private fun createContentValues(file: File): ContentValues {
@@ -294,7 +311,9 @@ class P2pReceiverService : BaseP2pService() {
         var text = getString(R.string.preparing)
 
         if (processedSize != null) {
-            val progress = 100.0 * (processedSize.toDouble() / totalSize.toDouble())
+            val progress = if (totalSize > 0) {
+                100.0 * (processedSize.toDouble() / totalSize.toDouble())
+            } else 0.0
             n.setProgress(100, progress.toInt(), false)
 
             val f1 = Formatter.formatShortFileSize(this, processedSize)
@@ -406,17 +425,8 @@ class P2pReceiverService : BaseP2pService() {
             .build()
 
         client.use { client ->
-            p2pFuture = CompletableDeferred()
-            val groupInfo = p2pManager.requestGroupInfo(p2pChannel)
-            if (groupInfo != null) {
-                Log.i(TAG, "A P2P group already exists, trying to remove")
-                p2pManager.removeGroupSuspend(p2pChannel)
-            }
-            p2pManager.connectSuspend(p2pChannel, p2pConfig)
             try {
-                val (wifiP2pInfo, wifiP2pGroup) = p2pFuture.awaitWithTimeout(
-                    Duration.ofSeconds(10), "Waiting for P2P connect", R.string.error_p2p_failed
-                )
+                val wifiP2pInfo = joinGroup(p2pConfig)
 
                 val hostPort = "${wifiP2pInfo.groupOwnerAddress.hostAddress}:${p2pInfo.port}"
 
@@ -426,7 +436,8 @@ class P2pReceiverService : BaseP2pService() {
                 // as it has acknowledged our final status, which is then no longer an error.
                 val received = AtomicBoolean(false)
 
-                val wsSession = client.webSocketSession("wss://${hostPort}/websocket")
+                val wsSession = openWebSocket(client, "wss://${hostPort}/websocket")
+                Diag.log("receive: talking to sender")
 
                 val downloadJob = async {
                     val sendRequestPayload = sendRequestFuture.awaitWithTimeout(
@@ -434,13 +445,15 @@ class P2pReceiverService : BaseP2pService() {
                         R.string.err_recv_req_timeout
                     )
 
-                    val taskId = sendRequestPayload.optString(
-                        "taskId", sendRequestPayload.optString("id")
-                    )
-                    val senderName = sendRequestPayload.getString("senderName")
-                    val fileName = sendRequestPayload.getString("fileName")
-                    val totalSize = sendRequestPayload.getLong("totalSize")
-                    val fileCount = sendRequestPayload.getInt("fileCount")
+                    // Honor phones may send only "id".
+                    val taskId = sendRequestPayload.optString("taskId")
+                        .ifBlank { sendRequestPayload.optString("id") }
+                    val senderName = sendRequestPayload.optString("senderName")
+                        .ifBlank { getString(R.string.unknown) }
+                    val fileName = sendRequestPayload.optString("fileName")
+                    val totalSize = sendRequestPayload.optLong("totalSize", 0)
+                    val fileCount = sendRequestPayload.optInt("fileCount", 1)
+                    Diag.log("receive: offered $fileCount file(s), $totalSize bytes")
                     val textContent = if (sendRequestPayload.has("catShareText")) {
                         sendRequestPayload.getString("catShareText")
                     } else {
@@ -452,8 +465,18 @@ class P2pReceiverService : BaseP2pService() {
                         val thumbUrl = "https://${hostPort}$thumbPath"
                         Log.d(TAG, "Fetching thumbnail from $thumbUrl")
 
-                        val body = client.get(thumbUrl).bodyAsBytes()
-                        BitmapFactory.decodeByteArray(body, 0, body.size)
+                        // A preview is nice to have, never a reason to fail.
+                        try {
+                            withTimeoutOrNull(5000L) {
+                                val body = client.get(thumbUrl).bodyAsBytes()
+                                BitmapFactory.decodeByteArray(body, 0, body.size)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Diag.log("receive: no preview", e)
+                            null
+                        }
                     } else null
 
                     if (!AppSettings(this@P2pReceiverService).autoAccept) {
@@ -497,6 +520,7 @@ class P2pReceiverService : BaseP2pService() {
                         return@async
                     }
 
+                    Diag.log("receive: accepted, downloading")
                     updateNotification(
                         createProgressNotification(
                             localTaskId, senderName, totalSize, null
@@ -550,12 +574,13 @@ class P2pReceiverService : BaseP2pService() {
                                     ?: ClosedReceiveChannelException("WebSocket closed")
                             }
 
-                            val text = (frame as? Frame.Text)?.readText()
-                                ?: throw IllegalArgumentException("Got non-text frame")
-                            val message = WebSocketMessage.fromText(text)
-                                ?: throw IllegalArgumentException("Failed to parse message")
-
-                            Log.d(TAG, "WS message: $message")
+                            val message = (frame as? Frame.Text)
+                                ?.let { WebSocketMessage.fromText(it.readText()) }
+                            if (message == null) {
+                                Diag.log("receive: skipped a message we don't understand")
+                                return@onReceiveCatching true
+                            }
+                            Diag.log("receive: message ${message.type}:${message.name}")
 
                             if (message.type != "action") {
                                 return@onReceiveCatching true// We only care about `action`
@@ -620,6 +645,54 @@ class P2pReceiverService : BaseP2pService() {
                 p2pManager.cancelConnect(p2pChannel, null)
             }
         }
+    }
+
+    /** Joining sometimes fails first time, for instance while another share feature lets go. */
+    @SuppressLint("MissingPermission")
+    private suspend fun joinGroup(config: WifiP2pConfig): WifiP2pInfo {
+        var last: Throwable? = null
+        for (attempt in 1..3) {
+            try {
+                p2pFuture = CompletableDeferred()
+                if (p2pManager.requestGroupInfo(p2pChannel) != null) {
+                    Diag.log("receive: leaving an old Wi-Fi Direct group")
+                    p2pManager.removeGroupSuspend(p2pChannel)
+                    delay(500)
+                }
+                p2pFuture = CompletableDeferred()
+                p2pManager.connectSuspend(p2pChannel, config)
+                val info = p2pFuture.awaitWithTimeout(
+                    Duration.ofSeconds(12), "Waiting for P2P connect", R.string.error_p2p_failed
+                ).first
+                Diag.log("receive: joined Wi-Fi Direct on try $attempt")
+                return info
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diag.log("receive: could not join Wi-Fi Direct, try $attempt", e)
+                last = e
+                p2pManager.cancelConnect(p2pChannel, null)
+                delay(1000)
+            }
+        }
+        throw last!!
+    }
+
+    /** The address can take a moment to become usable after joining. */
+    private suspend fun openWebSocket(client: HttpClient, url: String): DefaultClientWebSocketSession {
+        var last: Throwable? = null
+        for (attempt in 1..6) {
+            try {
+                return client.webSocketSession(url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diag.log("receive: sender not reachable, try $attempt", e)
+                last = e
+                delay(700)
+            }
+        }
+        throw last!!
     }
 
     private fun saveArchive(

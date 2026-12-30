@@ -12,6 +12,7 @@ object BleUtils {
     const val CATSHARE_COMPAT_VERSION = 7
 
     val ADV_SERVICE_UUID = UUID.fromString("00003331-0000-1000-8000-008123456789")
+    val ADV_SERVICE_UUID_ALT = UUID.fromString("00003331-0000-1000-8000-00805f9b34fb")
     val SERVICE_UUID = UUID.fromString("00009955-0000-1000-8000-00805f9b34fb")
     val CHAR_STATUS_UUID = UUID.fromString("00009954-0000-1000-8000-00805f9b34fb")
     val CHAR_P2P_UUID = UUID.fromString("00009953-0000-1000-8000-00805f9b34fb")
@@ -26,7 +27,7 @@ object BleUtils {
     }
 
     fun getSenderId(): String {
-        val senderIdRaw = RANDOM_DATA[0].toInt().shl(8).or(RANDOM_DATA[1].toInt())
+        val senderIdRaw = (RANDOM_DATA[0].toInt() and 0xff shl 8) or (RANDOM_DATA[1].toInt() and 0xff)
         return String.format("%04x", senderIdRaw)
     }
 }
