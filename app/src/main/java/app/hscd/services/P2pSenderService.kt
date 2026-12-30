@@ -1,5 +1,8 @@
 package app.hscd.services
 
+import no.nordicsemi.android.kotlin.ble.client.main.service.ClientBleGattCharacteristic
+import kotlinx.coroutines.cancel
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONArray
 import kotlinx.coroutines.CancellationException
 import app.hscd.utils.jsonPart
@@ -383,6 +386,7 @@ class P2pSenderService : BaseP2pService() {
                 p2pManager.removeGroupSuspend(p2pChannel)
             }
 
+            val link = AtomicReference<OfferLink?>()
             val ssid = "DIRECT-${DeviceUtils.getRandomChars(8)}"
             val psk = DeviceUtils.getRandomChars(8)
 
@@ -394,26 +398,37 @@ class P2pSenderService : BaseP2pService() {
                 val addresses = listOfNotNull(
                     GroupAddress.of(group.`interface`), GroupAddress.ANY
                 )
-                Diag.log("send: group ready, own address found=${addresses.size > 1}")
+                val frequency = groupFrequency(group)
+                Diag.log("send: group ready on $frequency MHz, own address found=${addresses.size > 1}")
 
-                offerWithRetry(task, ssid, psk, addresses[0], serverPort)
+                val offer = GroupOffer(ssid, psk, serverPort, frequency)
+                link.set(offerWithRetry(task, offer, addresses[0]))
+                // Bluetooth stays connected until the other phone reaches us over Wi-Fi.
                 val repeatOffers = launch {
-                    for (i in 1..4) {
-                        if (withTimeoutOrNull(8000L) { websocketConnectFuture.await() } != null) break
+                    for (i in 1..6) {
+                        if (withTimeoutOrNull(7000L) { websocketConnectFuture.await() } != null) break
+                        if (hasClient()) {
+                            Diag.log("send: phone is on our Wi-Fi Direct, waiting for it to talk")
+                            continue
+                        }
                         Diag.log("send: not joined yet, offering again ($i)")
+                        val address = addresses[i % addresses.size]
                         try {
-                            offer(task, ssid, psk, addresses[i % addresses.size], serverPort)
+                            val current = link.get() ?: openLink(task).also { link.set(it) }
+                            writeOffer(current, offer, address)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
                             Diag.log("send: repeat offer failed", e)
+                            link.getAndSet(null)?.close()
                         }
                     }
+                    if (websocketConnectFuture.isCompleted) link.getAndSet(null)?.close()
                 }
 
                 val transferJob = async {
                     websocketConnectFuture.awaitWithTimeout(
-                        Duration.ofSeconds(45),
+                        Duration.ofSeconds(60),
                         "Waiting for WS connect",
                         R.string.error_send_timeout_ws
                     )
@@ -456,6 +471,7 @@ class P2pSenderService : BaseP2pService() {
                     throw TimeoutException("Status timed out")
                 }
             } finally {
+                link.getAndSet(null)?.close()
                 try {
                     p2pManager.removeGroupSuspend(p2pChannel)
                 } catch (e: Throwable) {
@@ -500,69 +516,120 @@ class P2pSenderService : BaseP2pService() {
         throw last!!
     }
 
-    private suspend fun offerWithRetry(
-        task: TaskInfo, ssid: String, psk: String, address: String, port: Int
+    /** Right after creation the frequency can still be unknown. */
+    @SuppressLint("MissingPermission")
+    private suspend fun groupFrequency(group: WifiP2pGroup): Int? {
+        if (group.frequency > 0) return group.frequency
+        repeat(5) {
+            val now = p2pManager.requestGroupInfo(p2pChannel)?.frequency ?: 0
+            if (now > 0) return now
+            delay(300)
+        }
+        return null
+    }
+
+    private suspend fun hasClient(): Boolean =
+        !p2pManager.requestGroupInfo(p2pChannel)?.clientList.isNullOrEmpty()
+
+    private class GroupOffer(
+        val ssid: String, val psk: String, val port: Int, val frequency: Int?
+    )
+
+    /** An open Bluetooth connection to the receiving phone. */
+    private class OfferLink(
+        private val client: ClientBleGatt,
+        private val scope: CoroutineScope,
+        val target: ClientBleGattCharacteristic,
+        val peer: DeviceInfo,
     ) {
+        fun close() {
+            client.close()
+            scope.cancel()
+        }
+    }
+
+    private suspend fun offerWithRetry(
+        task: TaskInfo, offer: GroupOffer, address: String
+    ): OfferLink {
         for (attempt in 1..3) {
+            var link: OfferLink? = null
             try {
-                offer(task, ssid, psk, address, port)
-                return
+                link = openLink(task)
+                writeOffer(link, offer, address)
+                return link
             } catch (e: CancellationException) {
+                link?.close()
                 throw e
             } catch (e: Exception) {
+                link?.close()
                 Diag.log("send: Bluetooth try $attempt failed", e)
                 if (attempt == 3) throw e
                 delay(1500)
             }
         }
+        error("unreachable")
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun openLink(task: TaskInfo): OfferLink {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        var client: ClientBleGatt? = null
+        try {
+            return withTimeoutReason(
+                Duration.ofSeconds(12), "BLE connect", R.string.error_bt_failed
+            ) {
+                val ble = ClientBleGatt.connect(
+                    this@P2pSenderService, RealServerDevice(task.device.device), scope
+                )
+                client = ble
+                try {
+                    withTimeoutOrNull(3000L) { ble.requestMtu(512) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Diag.log("send: kept the default Bluetooth packet size", e)
+                }
+                val service = ble.discoverServices().findService(BleUtils.SERVICE_UUID)
+                    ?: throw IllegalStateException("BLE service not found")
+                val status = service.findCharacteristic(BleUtils.CHAR_STATUS_UUID)
+                    ?: throw IllegalStateException("BLE status characteristic not found")
+                val target = service.findCharacteristic(BleUtils.CHAR_P2P_UUID)
+                    ?: throw IllegalStateException("BLE P2P characteristic not found")
+
+                val json = jsonPart(status.read().value)
+                val peer: DeviceInfo = JsonWithUnknownKeys.decodeFromString(json)
+                // Field names only: they differ by brand, and the values are private.
+                Diag.log("send: receiver state=${peer.state}, fields=${JSONObject(json).keys().asSequence().toList()}")
+                OfferLink(ble, scope, target, peer)
+            }
+        } catch (e: Throwable) {
+            client?.close()
+            scope.cancel()
+            throw e
+        }
     }
 
     /** Tell the other phone over Bluetooth how to reach us over Wi-Fi Direct. */
     @SuppressLint("MissingPermission")
-    private suspend fun offer(
-        task: TaskInfo, ssid: String, psk: String, address: String, port: Int
-    ) = withTimeoutReason(Duration.ofSeconds(12), "BLE operations", R.string.error_bt_failed) {
-        var client: ClientBleGatt? = null
-        try {
-            val ble = ClientBleGatt.connect(
-                this@P2pSenderService, RealServerDevice(task.device.device), this
-            )
-            client = ble
-            try {
-                withTimeoutOrNull(3000L) { ble.requestMtu(512) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Diag.log("send: kept the default Bluetooth packet size", e)
-            }
-            val service = ble.discoverServices().findService(BleUtils.SERVICE_UUID)
-                ?: throw IllegalStateException("BLE service not found")
-            val status = service.findCharacteristic(BleUtils.CHAR_STATUS_UUID)
-                ?: throw IllegalStateException("BLE status characteristic not found")
-            val target = service.findCharacteristic(BleUtils.CHAR_P2P_UUID)
-                ?: throw IllegalStateException("BLE P2P characteristic not found")
-
-            val peer: DeviceInfo =
-                JsonWithUnknownKeys.decodeFromString(jsonPart(status.read().value))
-            Diag.log("send: receiver state=${peer.state}, key=${!peer.key.isNullOrBlank()}")
+    private suspend fun writeOffer(link: OfferLink, offer: GroupOffer, address: String) =
+        withTimeoutReason(Duration.ofSeconds(6), "BLE write", R.string.error_bt_failed) {
+            val peer = link.peer
             val cipher = peer.key?.takeIf { it.isNotBlank() }?.let { BleSecurity.deriveSessionKey(it) }
             fun seal(s: String) = cipher?.encrypt(s) ?: s
 
             val info = P2pInfo(
                 id = BleUtils.getSenderId(),
-                ssid = seal(ssid),
-                psk = seal(psk),
+                ssid = seal(offer.ssid),
+                psk = seal(offer.psk),
                 mac = seal(address),
-                port = port,
+                port = offer.port,
+                freq = offer.frequency,
                 key = if (cipher != null) BleSecurity.getEncodedPublicKey() else null,
                 catShare = peer.catShare?.let { BleUtils.CATSHARE_COMPAT_VERSION },
             )
-            target.write(DataByteArray(Json.encodeToString(info).toByteArray()))
+            link.target.write(DataByteArray(Json.encodeToString(info).toByteArray()))
             Diag.log("send: Wi-Fi details delivered")
-        } finally {
-            client?.close()
         }
-    }
 
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

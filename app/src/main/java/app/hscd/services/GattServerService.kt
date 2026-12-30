@@ -304,13 +304,13 @@ class GattServerService : Service() {
                         java.lang.Byte.valueOf(0),
                         java.lang.Byte.valueOf(0),
                     )
-                ), Arrays.copyOfRange(BleUtils.RANDOM_DATA, 0, 6)
+                ), Arrays.copyOfRange(BleUtils.SENDER_ID, 0, 6)
             )
         }.build()
         val scanRespData = AdvertiseData.Builder().apply {
             val data = ByteArray(27)
             System.arraycopy(ByteArray(8), 0, data, 0, 8)
-            System.arraycopy(BleUtils.RANDOM_DATA, 0, data, 8, 2)
+            System.arraycopy(BleUtils.SENDER_ID, 0, data, 8, 2)
 
             val name = AppSettings(this@GattServerService).deviceName
             var nameBytes = name.toByteArray(Charsets.UTF_8)

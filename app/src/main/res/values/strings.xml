@@ -52,7 +52,7 @@
     <string name="error_p2p_failed">Failed to create WiFi P2P connection</string>
     <string name="error_bt_failed">Bluetooth communication failed</string>
     <string name="err_recv_req_timeout">Timed out waiting for request</string>
-    <string name="error_send_timeout_ws">Timeout waiting for WebSocket connection</string>
+    <string name="error_send_timeout_ws">The other phone didn\'t join the Wi-Fi link. Try sending again.</string>
     <string name="error_send_timeout_handshake">Timeout waiting for handshake</string>
     <string name="noti_request_desc_text">Wants to share text</string>
     <string name="msg_copied_to_clipboard">Text copied to clipboard</string>

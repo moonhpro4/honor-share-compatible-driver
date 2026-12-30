@@ -1,5 +1,6 @@
 package app.hscd
 
+import app.hscd.utils.BleUtils
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -84,5 +85,14 @@ class ScreensTest {
             s.onActivity { shoot(it, "sending") }
             compose.onNodeWithText(app.getString(R.string.sending_to, "Honor phone")).assertExists()
         }
+    }
+
+    @Test
+    fun senderIdSurvivesRestart() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        BleUtils.init(context)
+        val first = BleUtils.getSenderId()
+        BleUtils.init(context)
+        org.junit.Assert.assertEquals(first, BleUtils.getSenderId())
     }
 }

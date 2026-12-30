@@ -13,6 +13,8 @@ data class P2pInfo(
     val psk: String,
     val mac: String = "",
     val port: Int,
+    /** Channel the group is on, in MHz. Some phones only look there. */
+    val freq: Int? = null,
     val key: String? = null,
     val catShare: Int? = null,
 ) : Parcelable

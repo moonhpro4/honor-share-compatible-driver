@@ -5,8 +5,8 @@ swap files with an Honor phone. The Honor phone installs nothing and just uses H
 
 Unofficial. Not made or endorsed by Honor.
 
-**Status:** early work. On an Honor X9d and a Redmi 14C, 1.0 found the other phone but could not transfer.
-1.1 reworks both directions and has not been confirmed on real phones yet.
+**Status:** early work. Tested with an Honor X9d and a Redmi 14C: Honor to Redmi works since 1.1.
+Redmi to Honor failed in 1.1; 1.2 changes how it is offered and has not been confirmed yet.
 
 ## How it works
 Honor Share supports the Mutual Transfer Alliance protocol used by Xiaomi, OPPO and vivo phones.

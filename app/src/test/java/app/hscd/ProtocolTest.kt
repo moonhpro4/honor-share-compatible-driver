@@ -1,5 +1,6 @@
 package app.hscd
 
+import kotlinx.serialization.json.Json
 import java.net.InetAddress
 import app.hscd.utils.jsonPart
 import app.hscd.utils.WireJson
@@ -76,5 +77,15 @@ class ProtocolTest {
         assertEquals("36:03:c8:3e:4d:2f", mac("fe80::3403:c8ff:fe3e:4d2f"))
         assertEquals(null, mac("fe80::1234:5678:9abc:def0"))
         assertEquals(null, mac("192.168.49.1"))
+    }
+
+    @Test
+    fun offerCarriesFrequencyOnlyWhenKnown() {
+        val info = P2pInfo(id = "2920", ssid = "s", psk = "p", mac = "m", port = 1, freq = 5180)
+        assertEquals(
+            "{\"id\":\"2920\",\"ssid\":\"s\",\"psk\":\"p\",\"mac\":\"m\",\"port\":1,\"freq\":5180}",
+            Json.encodeToString(info)
+        )
+        assertEquals(false, "freq" in Json.encodeToString(info.copy(freq = null)))
     }
 }

@@ -1,10 +1,9 @@
 package app.hscd.utils
 
-import java.nio.ByteBuffer
-import java.util.Arrays
+import android.content.Context
+import androidx.core.content.edit
 import java.util.Random
 import java.util.UUID
-import kotlin.math.abs
 
 
 object BleUtils {
@@ -17,17 +16,25 @@ object BleUtils {
     val CHAR_STATUS_UUID = UUID.fromString("00009954-0000-1000-8000-00805f9b34fb")
     val CHAR_P2P_UUID = UUID.fromString("00009953-0000-1000-8000-00805f9b34fb")
 
-    val RANDOM_DATA: ByteArray = run {
-        val random = Random()
-        Arrays.copyOfRange(
-            ByteBuffer.allocate(8).putLong(abs(random.nextLong())).array(),
-            0,
-            2
-        )
+    /**
+     * Two bytes that identify this phone. Kept forever, because some phones ignore the first offer
+     * from an id they have never seen.
+     */
+    lateinit var SENDER_ID: ByteArray
+        private set
+
+    fun init(context: Context) {
+        val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+        var id = prefs.getInt("senderId", 0)
+        if (id !in 1..0xffff) {
+            id = Random().nextInt(0xffff) + 1
+            prefs.edit { putInt("senderId", id) }
+        }
+        SENDER_ID = byteArrayOf((id shr 8).toByte(), id.toByte())
     }
 
     fun getSenderId(): String {
-        val senderIdRaw = (RANDOM_DATA[0].toInt() and 0xff shl 8) or (RANDOM_DATA[1].toInt() and 0xff)
+        val senderIdRaw = (SENDER_ID[0].toInt() and 0xff shl 8) or (SENDER_ID[1].toInt() and 0xff)
         return String.format("%04x", senderIdRaw)
     }
 }
